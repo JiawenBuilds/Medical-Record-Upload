@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<!-- A made-up stand-in for the SIS pages the program uses (search, patient,
+     case panels, Attachments, Add Attachment, closing a case), built from the
+     selectors in app/uploader. Made-up patients only. Used by test_sis_mock_flow.py.
+     Settings come from the URL hash as JSON (see that test). -->
+<html><head><meta charset="utf-8"><title>SIS mock</title>
+<style>
+  body { font-family: sans-serif; }
+  .modal { border: 2px solid #333; padding: 8px; margin: 8px; background: #eee; }
+  [data-test-id='patient-search-bar-result'] { padding: 4px; border-bottom: 1px solid #ccc; cursor: pointer; }
+</style></head>
+<body>
+<input id="search" role="searchbox" placeholder="Search patients">
+<div id="results"></div>
+<div id="patient"></div>
+<script>
+// AngularJS stand-in: angular.element(el).triggerHandler('click') clicks it.
+// angular.element(el).isolateScope() gives the made-up model set on el.__scope.
+window.angular = { element: function (el) { return {
+  triggerHandler: function () { el.click(); },
+  isolateScope: function () { return el.__scope; }, scope: function () { return el.__scope; } }; } };
+var cfg = JSON.parse(decodeURIComponent(location.hash.slice(1) || "{}"));
+var patients = cfg.patients || [];
+var LAG = cfg.lag || 250;                 // ms SIS takes to answer
+window.events = [];                       // what happened, for the test to read
+var current = null, chosenType = null;
+var TYPES = ["Facesheet + receipt", "ID + Insurance Cards", "Medical Record", "Signed Op Note",
+             "Specimen Results", "Other"];
+
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+
+document.getElementById("search").addEventListener("input", function () {
+  var q = this.value.trim().toLowerCase();
+  var box = document.getElementById("results");
+  box.innerHTML = "";
+  if (!q) return;
+  setTimeout(function () {
+    if (document.getElementById("search").value.trim().toLowerCase() !== q) return;
+    var digits = q.replace(/\D/g, "");
+    var words = q.replace(/[\d\/]/g, " ").split(/[\s,]+/).filter(function (w) { return w.length > 1; });
+    var html = "";
+    patients.forEach(function (p, i) {
+      var hay = (p.name + " " + p.mrn + " " + p.dob).toLowerCase();
+      var hit = (digits.length >= 4 && (p.mrn.indexOf(digits) >= 0 || p.dob.replace(/\D/g, "") === digits))
+                || (words.length && words.every(function (w) { return hay.indexOf(w) >= 0; }));
+      if (hit) html += '<div data-test-id="patient-search-bar-result" onclick="openPatient(' + i + ')">'
+                       + esc(p.name) + ' ' + esc(p.mrn) + ' Female, ' + esc(p.dob) + ' (40 yrs)</div>';
+    });
+    box.innerHTML = html;
+  }, LAG);
+});
+
+function openPatient(i) {
+  current = patients[i];
+  document.getElementById("results").innerHTML = "";
+  events.push("open " + current.mrn);
+  document.getElementById("patient").innerHTML =
+    '<div>' + esc(current.name) + ' &nbsp; MRN: ' + esc(current.mrn) + ' &nbsp; DOB: ' + esc(current.dob) + '</div>'
+    + '<span id="homeslot"></span><div id="view"></div>';
+  setTimeout(showSummary, LAG);
+  // A PrimeNG pop-up over the whole page (as SIS shows on some charts), taking
+  // every click until its X or Escape closes it. dialogNoX: only Escape works.
+  if (current.dialog) setTimeout(function () { primeDialog(current.dialog, current.dialogNoX); }, LAG + 50);
+  // maskOnly: a dim layer left behind with no pop-up in it (nothing closes it).
+  if (current.maskOnly) setTimeout(function () {
+    var m = document.createElement("div");
+    m.className = "p-dialog-mask p-component-overlay";
+    m.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;z-index:1100;background:rgba(0,0,0,.4)";
+    document.body.appendChild(m);
+    events.push("mask only");
+  }, LAG + 50);
+}
+function primeDialog(title, noX) {
+  var m = document.createElement("div");
+  m.className = "p-dialog-mask p-component-overlay";
+  m.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;z-index:1100;background:rgba(0,0,0,.4)";
+  m.innerHTML = '<div class="p-dialog" style="background:#fff;margin:100px auto;width:300px">'
+    + '<div class="p-dialog-header"><span class="p-dialog-title">' + esc(title) + '</span>'
+    + (noX ? '' : '<button class="p-dialog-header-close" onclick="closePrime(\'x\')">x</button>')
+    + '</div><div><button onclick="events.push(\'WRONG-dialog-button\')">OK</button></div></div>';
+  document.body.appendChild(m);
+  events.push("dialog " + title);
+}
+function closePrime(how) {
+  document.querySelectorAll(".p-dialog-mask").forEach(function (m) { m.remove(); });
+  events.push("dialog closed " + how);
+}
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && document.querySelector(".p-dialog-mask .p-dialog")) closePrime("escape");
+});
+
+// As in SIS: the home button is there only inside a case (Attachments, Op Notes),
+// not on the chart's case summary.
+function homeButton(on) {
+  var s = document.getElementById("homeslot");
+  if (s) s.innerHTML = on ? '<button id="facesheet-home-button" onclick="showSummary()">Home</button>' : "";
+}
+function showSummary() {
+  homeButton(false);
+  var html = "";
+  current.cases.forEach(function (c, ci) {
+    var cells = "";
+    // times: true/false for all six slots, or a list of six; timeHeads: column headings.
+    var filled = Array.isArray(c.times) ? c.times : [0, 1, 2, 3, 4, 5].map(function () { return c.times; });
+    for (var k = 0; k < 6; k++) cells += filled[k] ? '<td class="time-data">07:0' + k + '</td>'
+                                                   : '<td class="time-data not-started"></td>';
+    var heads = c.timeHeads ? '<thead><tr>' + c.timeHeads.map(function (h) {
+      return '<th>' + esc(h) + '</th>'; }).join("") + '</tr></thead>' : "";
+    html += '<case-details id="case' + ci + '"><div class="case-head" id="head' + ci + '">'
+      + (c.signed ? "Case Signed" : "Case Not Signed") + '</div>'
+      + '<i id="cdetails_unsign_icon" onclick="signClick(' + ci + ')">&#9998;</i>'
+      + '<div class="panel-default ng-isolate-scope"><div class="row date-info"><span class="ng-binding">'
+      + esc(c.date) + '</span></div>'
+      + (c.canceled ? '<span class="canceled-badge">Canceled</span>' : '')
+      + '<a class="accordion-toggle" href="#" onclick="return false">Case</a>'
+      + '<div class="panel-collapse collapse in"><table class="module-times">' + heads + '<tr>' + cells + '</tr></table>'
+      + '<div ng-click="CaseDetailsCtrl.attachmentsClick()" onclick="showAttachments(' + ci + ')">Attachments</div>'
+      + '<div class="task-panel-text" onclick="showSpecimen(' + ci + ')">Specimen Results</div>'
+      + '</div></div><div class="spec" id="spec' + ci + '"></div></case-details>';
+  });
+  document.getElementById("view").innerHTML = html;
+}
+
+function rowsHtml(c) {
+  return c.rows.map(function (r) {
+    return '<tr><td class="attached-value file-type"><span class="ng-binding ng-isolate-scope">'
+      + esc(r.type) + '</span></td><td>' + esc(r.file) + '</td><td>N/A</td></tr>';
+  }).join("");
+}
+
+// The case's department list beside its pages, as in SIS: Documents → Attachments and
+// Physician → Orders / Op Notes / H & P. Physician starts collapsed unless physOpen.
+// SIS also has a hidden copy of the list; its links must never be the ones used.
+function deptPanel(name, forms, open, copy) {
+  return '<div class="panel panel-default" ng-repeat="panel in taskPanelCtrl.panelList">'
+    + '<div class="panel-heading"><h4 class="panel-title"><a class="accordion-toggle">'
+    + '<div class="outside_title" ng-click="taskPanelCtrl.getForms(panel,true,$event)" onclick="toggleDept(this)">'
+    + '<div class="moduleTitle"><div class="ng-binding">' + name + '</div></div></div></a></h4></div>'
+    + '<div class="panel-collapse collapse' + (open ? ' in' : '') + '" style="display:' + (open ? 'block' : 'none')
+    + '"><ul class="forms">' + forms.map(function (f, k) {
+        return '<li ng-repeat="form in panel.forms"><a id="tpp_formname_' + k + '_link" onclick="'
+          + (copy ? "events.push('WRONG-copy-click')" : f[1]) + '"><span class="form-name">' + f[0] + '</span></a></li>';
+      }).join("") + '</ul></div></div>';
+}
+function sidebarHtml(ci, copy) {
+  var c = current.cases[ci];
+  var html = deptPanel("DOCUMENTS", [["Attachments", "showAttachments(" + ci + ")"]], !c.physOpen, copy);
+  // A signed Physician department: its form links are gone, one "Signed" link is left, and
+  // opening it shows the printed report (a PDF in a frame), as in SIS.
+  if (c.physReport)
+    html += deptPanel("PHYSICIAN", [["Signed", ""]], false, copy)
+      .replace('id="tpp_formname_0_link"', 'id="tpp_signed_link"')
+      .replace('toggleDept(this)', (copy ? "events.push('WRONG-copy-click')" : "toggleDept(this);showReport(" + ci + ")"));
+  else if (!c.noPhysician)
+    html += deptPanel("PHYSICIAN", [["Orders", "events.push('orders')"], ["Op Notes", "showOpNotes(" + ci + ")"],
+                                    ["H &amp; P", "events.push('hp')"]], !!c.physOpen, copy);
+  return '<div class="sidebar"' + (copy ? ' style="display:none"' : '') + '>' + html + '</div>';
+}
+function showReport(ci) {
+  var c = current.cases[ci];
+  events.push("report " + c.date);
+  if (c.physReport === "never") return;
+  setTimeout(function () {
+    var s = atob(c.physReport), a = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    document.getElementById("content").innerHTML = '<iframe id="reportViewer" width="600" height="400"></iframe>';
+    document.getElementById("reportViewer").src = URL.createObjectURL(new Blob([a], {type: "application/pdf"}));
+  }, LAG);
+}
+function toggleDept(el) {
+  var body = el.closest(".panel").querySelector(".panel-collapse");
+  var open = body.style.display !== "none";
+  body.style.display = open ? "none" : "block";
+  body.className = "panel-collapse collapse" + (open ? "" : " in");
+}
+function caseView(ci, content) {
+  homeButton(true);
+  document.getElementById("view").innerHTML =
+    sidebarHtml(ci, true) + sidebarHtml(ci, false) + '<div id="content">' + content + '</div>';
+}
+
+function showAttachments(ci) {
+  var c = current.cases[ci];
+  events.push("attachments " + c.date);
+  document.getElementById("view").innerHTML = "";
+  setTimeout(function () {
+    caseView(ci, '<button onclick="openModal(' + ci + ')">Add Attachment</button>'
+      + '<table id="att">' + rowsHtml(c) + '</table>');
+  }, LAG);
+}
+
+// Physician → Op Notes: the case's op notes (opnotes: [{signed: true/false, words: N}]),
+// each signed one with signedBy set. As in SIS, the list arrives a moment after the
+// form opens, and a note's text (noteText, HTML) is loaded only for the note shown
+// (selectedItem); in the list it stays null. Clicking a note's tab shows that one.
+function noteHtml(n) {
+  var words = n.words == null ? 40 : n.words, body = [];
+  for (var k = 0; k < words; k++) body.push("word" + k);
+  return "<p>Procedure:</p><p>Surgeon:</p><p>Findings: " + body.join(" ") + "</p>";
+}
+function showOpNotes(ci) {
+  var c = current.cases[ci], notes = c.opnotes || [];
+  events.push("opnotes " + c.date);
+  var tabs = notes.map(function (n, k) {
+    return '<li ng-repeat="item in opNotesCtrl.opNoteslistForCase" onclick="pickNote(' + ci + ',' + k + ')">Note ' + (k + 1) + '</li>';
+  }).join("");
+  caseView(ci, '<op-notes><button id="opn_addnew_btn">Add New Op Note</button><ul>' + tabs + '</ul></op-notes>');
+  var el = document.querySelector("op-notes");
+  el.__scope = { opNotesCtrl: {} };
+  setTimeout(function () {
+    var list = notes.map(function (n, k) {
+      return { opNoteId: k + 1, signedBy: n.signed ? 7 : null, textObject: { noteText: null } }; });
+    el.__scope = { opNotesCtrl: { opNoteslistForCase: list } };
+    if (list.length) pickNote(ci, 0);
+  }, LAG);
+}
+function pickNote(ci, k) {
+  var el = document.querySelector("op-notes"), n = current.cases[ci].opnotes[k];
+  var item = el.__scope.opNotesCtrl.opNoteslistForCase[k];
+  events.push("note-tab " + k);
+  el.__scope.opNotesCtrl.selectedItem = { opNoteId: item.opNoteId, signedBy: item.signedBy, textObject: { noteText: null } };
+  if (n.textLag === -1) return;              // its text never loads (SIS stuck)
+  setTimeout(function () {
+    el.__scope.opNotesCtrl.selectedItem = { opNoteId: item.opNoteId, signedBy: item.signedBy,
+                                            textObject: { noteText: noteHtml(n) } };
+  }, n.textLag || LAG);
+}
+
+function openModal(ci) {
+  chosenType = null;
+  var opts = TYPES.map(function (t, k) {
+    return '<div data-test-id="' + esc(t) + '" onclick="pickType(' + k + ')">' + esc(t) + '</div>';
+  }).join("");
+  var m = document.createElement("div");
+  m.className = "modal in"; m.id = "modal";
+  m.innerHTML = '<div data-test-id="ss_dropdown_div_" onclick="document.getElementById(\'types\').style.display=\'block\'">Select Type</div>'
+    + '<div id="types" style="display:none">' + opts + '</div>'
+    + '<input type="file" id="uploadBtn" onchange="fileChosen()">'
+    + '<button id="add_attachment_save" disabled onclick="done(' + ci + ')">Done</button>'
+    + '<button id="add_attachment_cancel" onclick="closeModal()">Cancel</button>';
+  document.body.appendChild(m);
+}
+function pickType(k) {
+  chosenType = TYPES[k];
+  document.querySelector("[data-test-id='ss_dropdown_div_']").innerText = chosenType;
+  document.getElementById("types").style.display = "none";
+}
+function fileChosen() { setTimeout(function () { document.getElementById("add_attachment_save").disabled = false; }, LAG); }
+function closeModal() { var m = document.getElementById("modal"); if (m) m.remove(); }
+function done(ci) {
+  var name = document.getElementById("uploadBtn").value.split(/[\\\/]/).pop().replace(/\.pdf$/i, "");
+  var c = current.cases[ci];
+  c.rows.push({ type: chosenType || "Other", file: name });
+  events.push("upload " + c.date + " " + (chosenType || "Other") + " " + name);
+  closeModal();
+  setTimeout(function () { var t = document.getElementById("att"); if (t) t.innerHTML = rowsHtml(c); }, LAG);
+}
+
+// ── Specimen Results (Pathology): reports, each with Reviewed until it is pressed
+function specHtml(ci) {
+  var c = current.cases[ci];
+  return '<button id="sr_add_attachment_btn" onclick="openSpecModal(' + ci + ')">Add Attachment</button>'
+    + '<table>' + (c.reports || []).map(function (r, k) {
+        return '<tr><td>' + esc(r.file) + '</td><td>' + (r.reviewed ? 'Reviewed ✓'
+          : '<button ng-click="specResCtrl.onReviewed(attachment,true)" onclick="reviewed(' + ci + ',' + k + ')">Reviewed</button>')
+          + '</td></tr>';
+      }).join("") + '</table>';
+}
+function showSpecimen(ci) {
+  events.push("specimen " + current.cases[ci].date);
+  document.querySelectorAll(".spec").forEach(function (e) { e.innerHTML = ""; });   // one open at a time
+  setTimeout(function () { document.getElementById("spec" + ci).innerHTML = specHtml(ci); }, LAG);
+}
+function openSpecModal(ci) {
+  var m = document.createElement("div");
+  m.className = "modal in"; m.id = "modal";
+  m.innerHTML = '<input type="file" id="uploadBtn" onchange="fileChosen()">'
+    + '<button id="add_attachment_save" disabled onclick="specDone(' + ci + ')">Done</button>'
+    + '<button id="add_attachment_cancel" onclick="closeModal()">Cancel</button>';
+  document.body.appendChild(m);
+}
+function specDone(ci) {
+  var name = document.getElementById("uploadBtn").value.split(/[\\\/]/).pop().replace(/\.pdf$/i, "");
+  var c = current.cases[ci];
+  c.reports = c.reports || [];
+  c.reports.push({ file: name, reviewed: false });
+  events.push("report " + c.date + " " + name);
+  closeModal();
+  setTimeout(function () { document.getElementById("spec" + ci).innerHTML = specHtml(ci); }, LAG);
+}
+function reviewed(ci, k) {
+  var c = current.cases[ci];
+  c.reports[k].reviewed = true;
+  events.push("reviewed " + c.date + " " + c.reports[k].file);
+  document.getElementById("spec" + ci).innerHTML = specHtml(ci);
+}
+
+function signClick(ci) {
+  var c = current.cases[ci];
+  events.push((c.signed ? "UNSIGN-click " : "sign-click ") + c.date);
+  var box = document.createElement("div");
+  box.id = "confirm"; box.className = "modal in";
+  box.innerHTML = '<span>' + (c.signed ? "Un-sign this case?" : "Sign this case?") + '</span>'
+    + '<button id="unsign_yes_btn" onclick="yes(' + ci + ')">Yes</button>'
+    + '<button id="unsign_no_btn" onclick="document.getElementById(\'confirm\').remove()">No</button>';
+  document.body.appendChild(box);
+}
+function yes(ci) {
+  var c = current.cases[ci];
+  document.getElementById("confirm").remove();
+  if (c.signed) { c.signed = false; events.push("UNSIGNED " + c.date); setHead(ci); return; }
+  setTimeout(function () {
+    if (c.error) {
+      var e = document.createElement("div");
+      e.id = "err"; e.className = "modal in";
+      e.innerHTML = '<div>' + esc(c.error) + '</div>'
+        + '<button data-test-id="sign-modal-override-btn" onclick="override(' + ci + ')">Override</button>'
+        + '<button ng-click="ErrorNotificationCtrl.okClicked()" onclick="document.getElementById(\'err\').remove()">OK</button>';
+      document.body.appendChild(e);
+      events.push("error " + c.date);
+    } else {
+      c.signed = true; events.push("signed " + c.date); setHead(ci);
+    }
+  }, LAG);
+}
+function override(ci) {
+  document.getElementById("err").remove();
+  current.cases[ci].signed = true; events.push("override " + current.cases[ci].date); setHead(ci);
+}
+function setHead(ci) {
+  var h = document.getElementById("head" + ci);
+  if (h) h.innerText = current.cases[ci].signed ? "Case Signed" : "Case Not Signed";
+}
+</script>
+</body></html>
