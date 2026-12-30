@@ -380,7 +380,9 @@ class SisLoginMixin:
             "invalid username", "invalid password"))
 
     def _wait_login_or_session(self, timeout=12):
-        """Wait until the login form, a person-only screen, or the search box shows."""
+        """Wait until the login form, a person-only screen, or the search box shows.
+        A password box alone is not enough: SIS can paint that before the username
+        and Login controls."""
         try:
             self.driver.find_elements(By.CSS_SELECTOR, "body")
         except Exception:
@@ -388,13 +390,66 @@ class SisLoginMixin:
         end = time.time() + timeout
         while time.time() < end:
             def ready():
-                if (self._search_box_showing() or self._login_form_showing()
-                        or self._person_only_screen() or self._left_login_form()):
-                    return True
-                return self._shown("input[type='password']")
+                return (self._search_box_showing() or self._login_form_showing()
+                        or self._person_only_screen() or self._left_login_form())
             if self._with_login_poll_cache(ready):
                 return
             time.sleep(0.15)
+
+    def _native_login_button(self, host):
+        """The clickable Login control. Live SIS puts id LoginButton on a PrimeNG
+        host; the inner button is what actually submits."""
+        if host is None:
+            return None
+        try:
+            tag = (host.tag_name or "").lower()
+        except StaleElementReferenceException:
+            return None
+        except Exception:
+            tag = ""
+        if tag == "button":
+            return host
+        try:
+            for inner in host.find_elements(By.CSS_SELECTOR, "button"):
+                try:
+                    if inner.is_displayed():
+                        return inner
+                except StaleElementReferenceException:
+                    continue
+        except Exception:
+            pass
+        return host
+
+    def _find_login_button(self):
+        """Displayed Login button, or None. Never the Cloud Identity control."""
+        host = self._first_displayed(_LOGIN_BTN_SELS)
+        btn = self._native_login_button(host)
+        if btn is not None:
+            return btn
+        try:
+            for el in self.driver.find_elements(By.XPATH, "//button[normalize-space()='Login']"):
+                try:
+                    if not el.is_displayed():
+                        continue
+                    # Cloud Identity can also say Login when it is the only control.
+                    if el.find_elements(By.XPATH, "./ancestor::*[@data-test-id='lc-loginwithidp']"):
+                        continue
+                    return el
+                except StaleElementReferenceException:
+                    continue
+        except Exception:
+            pass
+        return None
+
+    def _wait_for_login_button(self, timeout=4):
+        """Login can appear a moment after the username and password fields."""
+        end = time.time() + timeout
+        while time.time() < end:
+            btn = self._find_login_button()
+            if btn is not None:
+                return btn
+            time.sleep(0.15)
+        return self._find_login_button()
 
     def _fill_and_login_once(self):
         """Decrypt, fill username and password, click Login once. Never retries.
@@ -408,7 +463,6 @@ class SisLoginMixin:
         creds = None
         user_el = self._first_displayed(_USER_SELS)
         pass_el = self._first_displayed(_PASS_SELS)
-        btn = self._first_displayed(_LOGIN_BTN_SELS)
         if user_el is None or pass_el is None:
             username = password = None
             return False
@@ -421,15 +475,9 @@ class SisLoginMixin:
             pass_el.send_keys(Keys.CONTROL + "a")
             pass_el.send_keys(Keys.DELETE)
             pass_el.send_keys(password)
-            if btn is None:
-                # Label fallback, still only the Login control.
-                try:
-                    for el in self.driver.find_elements(By.XPATH, "//button[normalize-space()='Login']"):
-                        if el.is_displayed():
-                            btn = el
-                            break
-                except Exception:
-                    btn = None
+            # Look up Login after filling: the control can still be drawing, and
+            # typing can replace a button found too early.
+            btn = self._wait_for_login_button()
             if btn is None:
                 pass_el.send_keys(Keys.ENTER)
             else:
@@ -630,6 +678,8 @@ class SisLoginMixin:
                 return False
             if not self._sis_credentials_saved() and not self._login_form_showing():
                 return False
+            if self._signed_out() and not self._login_form_showing():
+                self._wait_login_or_session()
             if self._login_form_showing() and self._sis_credentials_saved():
                 if not self._fill_and_login_once():
                     return False
