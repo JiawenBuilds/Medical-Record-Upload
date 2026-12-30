@@ -8,6 +8,7 @@
 !CHANGELOG.md
 !requirements.txt
 !README.md
+!.github/workflows/release.yml
 !app/medical_records_uploader.py
 !app/*.py
 !app/uploader/*.py

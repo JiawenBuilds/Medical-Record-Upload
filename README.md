@@ -23,6 +23,14 @@ in your Videos or Documents folder), then follow Setup below. The zip has the pr
 in `Setup/THIRD-PARTY.md`). It does not have `app/data/site.json`
 (this center's details), your logs or your upload history: those stay on each computer.
 
+**Releases:** when a change is merged to `main` and `CHANGELOG.md` has a new user-facing
+entry (a heading that does not start with `Tests:` or `Code:`), GitHub Actions publishes
+the next release. The notes are those new changelog entries. The version follows the
+existing tags: `vYYYY.MM.DD` from the newest of those entries, or `vYYYY.MM.DD.2` (then
+`.3`, and so on) if that day already has a release. The download zip is the program
+files from that commit plus the Setup installers from the previous release. A merge
+that does not add a user-facing changelog entry does not make a release.
+
 ## Setup (once per computer)
 
 1. Install (the release zip has the installers in `Setup/`):
@@ -371,5 +379,8 @@ made-up names and numbers only, even though the GitHub repository is private.
   | `shared.py` | Imports, constants and the data folder, shared by all parts |
   | `local_config.py` | Reads `app/data/site.json` (SIS address, ordering physicians) |
 - **History:** one commit per change, described in [CHANGELOG.md](CHANGELOG.md).
+- **Releases:** `.github/workflows/release.yml` runs on every push to `main`.
+  `python tests/release_notes.py plan --repo . --out /tmp/release` shows whether that
+  commit would publish, which version it would use, and the notes.
 - `app/launch.bat` also starts the program, but through the Windows `pythonw` alias. The shortcut is
   preferred.
