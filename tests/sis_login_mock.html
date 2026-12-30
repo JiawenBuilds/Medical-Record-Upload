@@ -10,6 +10,7 @@
   #search { display: none; margin: 80px 16px 8px; width: 320px; }
   .err { color: #a00; }
   button.center { display: block; margin: 6px 0; }
+  p-button { display: inline-block; }
 </style></head>
 <body>
 <div id="app"></div>
@@ -23,6 +24,9 @@ var PASS = cfg.pass || "mock-pass-not-real";
 var start = cfg.start || "login";   // login, signed_in, signed_in_other, mfa, org, cloud
 var afterLogin = cfg.after || "nursing_needed";  // nursing_needed, nursing, mfa, org, reject, lock, change, cloud
 var hideAccount = !!cfg.hideAccount;
+var delayUserMs = cfg.delayUserMs || 0;
+var delayButtonMs = cfg.delayButtonMs || 0;
+var primeButton = !!cfg.primeButton;
 var mode = "Physician";
 
 function record(e) { window.events.push(e); }
@@ -38,15 +42,40 @@ function accountChrome() {
        + '<div id="account-menu"></div>';
 }
 
-function renderLogin(err) {
+function loginButtonHtml() {
+  // Live SIS Complete draws Login as PrimeNG p-button#LoginButton wrapping the
+  // real <button>. A click on the host alone does not submit.
+  if (primeButton) {
+    return '<p-button id="LoginButton" data-test-id="lc-login" label="Login" type="submit">'
+         + '<button type="submit">Login</button></p-button>';
+  }
+  return '<button id="LoginButton" data-test-id="lc-login" type="button">Login</button>';
+}
+
+function bindLoginButton() {
+  var host = document.getElementById("LoginButton");
+  if (!host) return;
+  var btn = host.tagName === "BUTTON" ? host : host.querySelector("button");
+  if (!btn) return;
+  btn.onclick = function (ev) {
+    if (ev) ev.preventDefault();
+    onLogin();
+  };
+  // Host click must not count: that is the live PrimeNG miss.
+  if (host !== btn) host.onclick = function (ev) {
+    if (ev && ev.target === host) { ev.preventDefault(); }
+  };
+}
+
+function renderLogin(err, hideUser, hideButton) {
   document.getElementById("app").innerHTML =
-      '<form id="login-form" style="margin:80px 16px">'
-    + '<label>Username <input id="username" data-test-id="lc-username" name="userName" type="text"></label><br>'
+      '<form id="login-form" style="margin:80px 16px" onsubmit="return false">'
+    + (hideUser ? '' : '<label>Username <input id="username" data-test-id="lc-username" name="userName" type="text"></label><br>')
     + '<label>Password <input id="password" data-test-id="lc-password" name="password" type="password"></label><br>'
-    + '<button id="LoginButton" data-test-id="lc-login" type="button">Login</button>'
+    + (hideButton ? '<span id="login-slot"></span>' : loginButtonHtml())
     + (err ? '<p class="err">' + err + '</p>' : '')
     + '</form>';
-  document.getElementById("LoginButton").onclick = onLogin;
+  bindLoginButton();
 }
 
 function renderCloud() {
@@ -132,6 +161,28 @@ else if (start === "signed_in_other") renderApp(false);
 else if (start === "mfa") renderMfa();
 else if (start === "org") renderOrg();
 else if (start === "cloud") renderCloud();
-else renderLogin("");
+else {
+  renderLogin("", delayUserMs > 0, delayButtonMs > 0 || delayUserMs > 0);
+  if (delayUserMs > 0) {
+    setTimeout(function () {
+      var pass = document.getElementById("password");
+      var kept = pass ? pass.value : "";
+      renderLogin("", false, delayButtonMs > 0);
+      var again = document.getElementById("password");
+      if (again && kept) again.value = kept;
+      if (delayButtonMs > 0) {
+        setTimeout(function () {
+          var slot = document.getElementById("login-slot");
+          if (slot) { slot.outerHTML = loginButtonHtml(); bindLoginButton(); }
+        }, delayButtonMs);
+      }
+    }, delayUserMs);
+  } else if (delayButtonMs > 0) {
+    setTimeout(function () {
+      var slot = document.getElementById("login-slot");
+      if (slot) { slot.outerHTML = loginButtonHtml(); bindLoginButton(); }
+    }, delayButtonMs);
+  }
+}
 </script>
 </body></html>

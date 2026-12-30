@@ -197,6 +197,24 @@ try:
     check("no saved credentials: the form is left for the person",
           outcome == "need_person" and clicks == 0)
 
+    # Live SIS paints the password box, then the username, then PrimeNG Login.
+    # Open Browser must still fill once and click the real Login button.
+    load({"user": FAKE_USER, "pass": FAKE_PASS, "after": "nursing_needed",
+          "primeButton": True, "delayUserMs": 1800, "delayButtonMs": 1800})
+    u = make()
+    outcome = u._prepare_sis_session()
+    clicks = d.execute_script("return window.loginClicks")
+    check("first Open Browser login clicks Login after the delayed PrimeNG form",
+          outcome == "ready" and clicks == 1 and u._search_box_showing())
+    check("delayed login logs contain no secret", not secrets_in_logs(u))
+
+    load({"user": FAKE_USER, "pass": FAKE_PASS, "after": "nursing_needed",
+          "primeButton": True})
+    u = make()
+    check("timeout path clicks the PrimeNG Login button once",
+          u._try_auto_sign_in() and d.execute_script("return window.loginClicks") == 1
+          and u._search_box_showing())
+
     # Headed live Chrome: this module never adds --headless.
     src = open(os.path.join(os.path.dirname(SCRIPT), "uploader", "browser.py"), encoding="utf-8").read()
     check("live Chrome stays headed (no headless flag in browser open)",

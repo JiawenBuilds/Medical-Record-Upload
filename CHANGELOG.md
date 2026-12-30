@@ -4,6 +4,15 @@ One entry per commit, newest first. Each heading is the commit's title, so the s
 found in the GitHub history (or `git log`) and looked up or undone on its own. The short commit ID
 after the date is added with the next commit.
 
+## Saved SIS sign-in clicks Login after the form finishes drawing
+2026-12-29
+
+- On Open Browser, the saved SIS username and password are filled only after
+  the username field is showing, then Login is clicked once. SIS can paint the
+  password box first, and Login itself is the inner button of the page's Login
+  control. A rejected password is still never retried. MFA, Cloud Identity, and
+  a center pick still wait for you in Chrome.
+
 ## Saved SIS sign-in waits reuse the same page check
 2026-12-29
 
