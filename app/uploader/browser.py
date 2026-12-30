@@ -67,8 +67,7 @@ class BrowserMixin:
         person, ask them to finish in Chrome and wait. False (run stopped) if
         they click Cancel. what: "run" or "Check Files"."""
         the = "the run" if what == "run" else what
-        try_auto = getattr(self, "_try_auto_sign_in", None)
-        if callable(try_auto) and try_auto():
+        if self._try_auto_sign_in():
             self.log(f"Signed in again: {the} goes on.")
             return True
         self.log(f"⚠ SIS signed you out. {the[0].upper() + the[1:]} is waiting: sign in again "
@@ -90,12 +89,8 @@ class BrowserMixin:
                 if what == "run":
                     self._stop_if_browser_gone()  # Chrome was closed meanwhile: stop
                 return False
-            person_only = getattr(self, "_person_only_screen", None)
-            still_blocked = callable(person_only) and person_only()
-            if not self._signed_out() and not still_blocked:
-                ensure = getattr(self, "_ensure_nursing_mode", None)
-                if callable(ensure):
-                    ensure(ask_person=True)
+            if not self._signed_out() and not self._person_only_screen():
+                self._ensure_nursing_mode(ask_person=True)
                 self.log(f"Signed in again: {the} goes on.")
                 return True
             self.log("Still on the sign-in page.")
@@ -165,11 +160,7 @@ class BrowserMixin:
             driver = webdriver.Chrome(options=options)
             self.driver = driver
             driver.get(url)
-            prepare = getattr(self, "_prepare_sis_session", None)
-            if callable(prepare):
-                prepare()
-            else:
-                self.log("Please log in to SIS Complete, Switch to Nursing Mode")
+            self._prepare_sis_session()
             # Give time to sign in before pointing at the next step.
             self._ui(self.root.after, 5000,
                      lambda: self.log("Click 'Start Processing' to begin (it runs Check Files first if needed)"))

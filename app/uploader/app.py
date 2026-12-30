@@ -182,9 +182,7 @@ class MedicalRecordsUploader(SettingsMixin, GuiMixin, OcrMixin, CheckFilesMixin,
             self.log(f"⚠ app/data/site.json (this center's SIS address and doctors) is {SITE_PROBLEM}.")
             self.log("  Copy app/site.example.json to app/data/site.json and fill it in.")
         self._apply_saved_settings()
-        restore = getattr(self, "_restore_sis_login_fields", None)
-        if callable(restore):
-            restore()
+        self._restore_sis_login_fields()
         self.root.after(60000, self._new_folder_tick)
         self._start_poppler_setup()
         # Auto-launch Chrome 800 ms after the GUI is visible, or, when another
@@ -304,9 +302,7 @@ class MedicalRecordsUploader(SettingsMixin, GuiMixin, OcrMixin, CheckFilesMixin,
         self._check_stop = True
         self._stop_preread()        # the same for the background pre-read
         self._save_settings()
-        save_login = getattr(self, "_save_sis_login_from_settings", None)
-        if callable(save_login):
-            save_login(quiet=True)
+        self._save_sis_login_from_settings(quiet=True)
         try:
             if getattr(self, '_hook_handle', None):
                 ctypes.windll.user32.UnhookWindowsHookEx(self._hook_handle)

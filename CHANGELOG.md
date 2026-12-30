@@ -4,6 +4,14 @@ One entry per commit, newest first. Each heading is the commit's title, so the s
 found in the GitHub history (or `git log`) and looked up or undone on its own. The short commit ID
 after the date is added with the next commit.
 
+## Saved SIS sign-in waits reuse the same page check
+2026-12-29
+
+- Opening Chrome and signing in again after a timeout still fill the saved SIS
+  username and password once, then switch to Nursing Mode. While that wait is
+  looking at the page, each check reads the page once instead of asking Chrome
+  for the same login fields and page text again.
+
 ## Code: GitHub releases are made when a user-facing change lands on main
 2026-12-29
 

@@ -752,9 +752,7 @@ class GuiMixin:
         self._settings_visible = show
         win = self._settings_win
         if not show:
-            save_login = getattr(self, "_save_sis_login_from_settings", None)
-            if callable(save_login):
-                save_login(quiet=True)
+            self._save_sis_login_from_settings(quiet=True)
         if show:
             try:
                 self.root.update_idletasks()

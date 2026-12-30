@@ -45,19 +45,11 @@ else:
 import tkinter as tk
 root = tk.Tk(); root.withdraw()
 app_data = tempfile.mkdtemp(prefix="sisgui_")
-# Build only the Settings pieces the save path needs.
-class Holder:
-    pass
-u = Holder()
+# Settings save path on the real uploader class, without opening the window.
+u = U.__new__(U)
 u._data_dir = app_data
 u.logs = []; u.log = u.logs.append
 u.sis_user_entry = tk.Entry(root); u.sis_pass_entry = tk.Entry(root, show="●")
-u._sis_credentials_saved = lambda: L.sis_login_saved(u._data_dir)
-u._decrypt_sis_login = lambda: L.load_sis_login(u._data_dir)
-# Bind mixin methods
-for name in ("_save_sis_login_from_settings", "_restore_sis_login_fields",
-             "_sis_login_path"):
-    setattr(u, name, getattr(U, name).__get__(u, U))
 check("password field shows dots", str(u.sis_pass_entry.cget("show")) in ("●", "•", "*"))
 u.sis_user_entry.insert(0, FAKE_USER)
 u.sis_pass_entry.insert(0, FAKE_PASS)
