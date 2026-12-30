@@ -20,6 +20,7 @@
 !tests/
 !tests/*.py
 !tests/sis_mock.html
+!tests/sis_login_mock.html
 # Never, even if added above (app/data holds patient information):
 app/data/
 app/logs/

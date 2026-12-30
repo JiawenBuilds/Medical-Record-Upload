@@ -4,6 +4,22 @@ One entry per commit, newest first. Each heading is the commit's title, so the s
 found in the GitHub history (or `git log`) and looked up or undone on its own. The short commit ID
 after the date is added with the next commit.
 
+## SIS sign-in can be saved and Nursing Mode switched
+2026-12-29
+
+- Settings now has SIS username and password beside the SIS URL. The password is shown as dots.
+  Save stores both encrypted with Windows DPAPI for this Windows user, in `app/data/sis_login.bin`.
+  The username and password are not written to settings files, logs, or the screen description.
+- On Open Browser, and after SIS signs out for inactivity, if the password page is showing and a
+  sign-in is saved, the program fills it and clicks Login once. A rejected password is never
+  retried. MFA (first login or a new browser), Cloud Identity, a center pick, a password change,
+  a lockout, or a login error still wait for you in Chrome. A center is never guessed.
+- After sign-in, if Nursing Mode is not already on, the program clicks the account control at the
+  top right, then **Switch to Nursing Mode**, and checks that the patient search box is still
+  there. If that control is missing, it asks you to switch, as before.
+- A Chrome profile that is still signed in is not asked for the password again. Chrome stays
+  headed. Chrome's password manager is not used.
+
 ## Last names printed as one word are found in SIS
 2026-12-22
 

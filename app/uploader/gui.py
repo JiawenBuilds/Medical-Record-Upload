@@ -38,17 +38,30 @@ class GuiMixin:
         self.url_entry = ttk.Entry(config_frame, width=50)
         self.url_entry.grid(row=0, column=1, padx=5)
         self.url_entry.insert(0, SIS_URL)   # from app/data/site.json
+
+        ttk.Label(config_frame, text="SIS Username:").grid(row=1, column=0, sticky=tk.W, pady=(5, 0))
+        self.sis_user_entry = ttk.Entry(config_frame, width=50)
+        self.sis_user_entry.grid(row=1, column=1, padx=5, pady=(5, 0))
+
+        ttk.Label(config_frame, text="SIS Password:").grid(row=2, column=0, sticky=tk.W, pady=5)
+        self.sis_pass_entry = ttk.Entry(config_frame, width=50, show="●")
+        self.sis_pass_entry.grid(row=2, column=1, padx=5)
+        ttk.Button(config_frame, text="Save sign-in",
+                   command=self._save_sis_login_from_settings).grid(row=2, column=2)
+        ttk.Label(config_frame,
+                  text="Saved encrypted for this Windows user. MFA is still needed the first time or on a new browser.",
+                  foreground="#666666").grid(row=3, column=0, columnspan=3, sticky=tk.W, pady=(0, 5))
         
-        ttk.Label(config_frame, text="Tesseract Path:").grid(row=1, column=0, sticky=tk.W, pady=5)
+        ttk.Label(config_frame, text="Tesseract Path:").grid(row=4, column=0, sticky=tk.W, pady=5)
         self.tesseract_entry = ttk.Entry(config_frame, width=50)
-        self.tesseract_entry.grid(row=1, column=1, padx=5)
+        self.tesseract_entry.grid(row=4, column=1, padx=5)
         self.tesseract_entry.insert(0, r"C:\Program Files\Tesseract-OCR\tesseract.exe")
-        ttk.Button(config_frame, text="Browse", command=self.browse_tesseract).grid(row=1, column=2)
+        ttk.Button(config_frame, text="Browse", command=self.browse_tesseract).grid(row=4, column=2)
 
         # Test mode checkbox + Input Test button: testing only, so they live here.
         # While Test Mode is on, the settings button says so even when folded.
         test_row_frame = ttk.Frame(config_frame)
-        test_row_frame.grid(row=2, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+        test_row_frame.grid(row=5, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
         ttk.Checkbutton(test_row_frame, text="Test Mode (one patient or file: the first not uploaded yet)",
                         variable=self.test_mode).pack(side=tk.LEFT)
         ttk.Button(test_row_frame, text="Input Test",
@@ -58,7 +71,7 @@ class GuiMixin:
         # SIS check: Check Files looks every patient up in SIS (nothing uploaded).
         ttk.Checkbutton(config_frame,
                         text="SIS check: look patients up in SIS during Check Files",
-                        variable=self.sis_check).grid(row=4, column=0, columnspan=3,
+                        variable=self.sis_check).grid(row=7, column=0, columnspan=3,
                                                       sticky=tk.W, pady=(5, 0))
 
         # Look of the window (Sun Valley theme). It is drawn when the window is built.
@@ -66,12 +79,12 @@ class GuiMixin:
             self.win11_look = tk.BooleanVar(value=True)
         ttk.Checkbutton(config_frame,
                         text="Windows 11 look (takes effect the next time the program opens)",
-                        variable=self.win11_look).grid(row=5, column=0, columnspan=3,
+                        variable=self.win11_look).grid(row=8, column=0, columnspan=3,
                                                        sticky=tk.W, pady=(5, 0))
 
         # Pause between patients (0 by default; only for watching a run slowly)
         pause_frame = ttk.Frame(config_frame)
-        pause_frame.grid(row=3, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+        pause_frame.grid(row=6, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
         ttk.Label(pause_frame, text="Pause between patients (seconds):").pack(side=tk.LEFT)
         pause_spin = ttk.Spinbox(pause_frame, from_=0, to=30, textvariable=self.pause_between, width=10)
         pause_spin.pack(side=tk.LEFT, padx=5)
@@ -732,11 +745,16 @@ class GuiMixin:
                 pass
 
     def _toggle_settings(self, show=None):
-        """Open or close the Settings window (SIS URL, Tesseract path, Test Mode,
-        pause, SIS check, Troubleshooting Guide). It opens beside the main window."""
+        """Open or close the Settings window (SIS URL, SIS sign-in, Tesseract path,
+        Test Mode, pause, SIS check, Troubleshooting Guide). It opens beside the
+        main window."""
         show = (not self._settings_visible) if show is None else show
         self._settings_visible = show
         win = self._settings_win
+        if not show:
+            save_login = getattr(self, "_save_sis_login_from_settings", None)
+            if callable(save_login):
+                save_login(quiet=True)
         if show:
             try:
                 self.root.update_idletasks()
