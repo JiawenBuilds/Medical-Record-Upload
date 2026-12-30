@@ -4,6 +4,16 @@ One entry per commit, newest first. Each heading is the commit's title, so the s
 found in the GitHub history (or `git log`) and looked up or undone on its own. The short commit ID
 after the date is added with the next commit.
 
+## Saved SIS sign-in clicks the first Login button
+2026-12-29
+
+- Some centers open SIS on a single Login button, with no username or password
+  boxes yet. The program now clicks that button. If the next page asks for the
+  username and password, or for the username and then the password, the saved
+  sign-in is filled and submitted once. A rejected password is still never
+  retried. MFA (first login or a new browser), a center pick, a password
+  change, or a lockout still wait for you in Chrome.
+
 ## Saved SIS sign-in clicks Login after the form finishes drawing
 2026-12-29
 
