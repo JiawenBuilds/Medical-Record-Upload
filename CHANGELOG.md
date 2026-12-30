@@ -4,8 +4,17 @@ One entry per commit, newest first. Each heading is the commit's title, so the s
 found in the GitHub history (or `git log`) and looked up or undone on its own. The short commit ID
 after the date is added with the next commit.
 
-## SIS sign-in can be saved and Nursing Mode switched
+## Code: GitHub releases are made when a user-facing change lands on main
 2026-12-29
+
+- When a change is merged to `main` and this file has a new user-facing entry, GitHub
+  Actions publishes a release. The notes are those changelog entries. The version is
+  `vYYYY.MM.DD` (or `.2`, `.3` on the same day), matching the existing tags. The zip is
+  the program plus the Setup installers from the previous release. A merge with no
+  user-facing changelog entry does not make a release.
+
+## SIS sign-in can be saved and Nursing Mode switched
+2026-12-29 · `dc8553c`
 
 - Settings now has SIS username and password beside the SIS URL. The password is shown as dots.
   Save stores both encrypted with Windows DPAPI for this Windows user, in `app/data/sis_login.bin`.

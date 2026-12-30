@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Release notes tests
+        run: python tests/test_release_notes.py
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Plan the release from CHANGELOG.md
+        id: plan
+        run: python tests/release_notes.py plan --repo . --out "$RUNNER_TEMP/release"
+      - name: No user-facing notes
+        if: steps.plan.outputs.should_release != 'true'
+        run: echo "Skipping release (${{ steps.plan.outputs.should_release }})."
+      - name: Download the previous release zip
+        if: steps.plan.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prev="${{ steps.plan.outputs.previous_tag }}"
+          if [ -z "$prev" ]; then
+            echo "No previous version tag; the download zip needs the Setup installers from an earlier release."
+            exit 1
+          fi
+          gh release download "$prev" --pattern "Medical-Record-Upload-*.zip" --dir "$RUNNER_TEMP/prev"
+          ls -l "$RUNNER_TEMP/prev"
+      - name: Build the download zip
+        if: steps.plan.outputs.should_release == 'true'
+        run: |
+          set -euo pipefail
+          prev_zip=$(ls "$RUNNER_TEMP"/prev/Medical-Record-Upload-*.zip | head -n 1)
+          python tests/release_notes.py zip --repo . --previous "$prev_zip" \
+            --out "$RUNNER_TEMP/Medical-Record-Upload-${{ steps.plan.outputs.tag }}.zip"
+      - name: Publish the GitHub release
+        if: steps.plan.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.plan.outputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" \
+            --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --notes-file "$RUNNER_TEMP/release/notes.md" \
+            "$RUNNER_TEMP/Medical-Record-Upload-${tag}.zip"
