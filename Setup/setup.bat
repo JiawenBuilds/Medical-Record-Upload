@@ -21,5 +21,7 @@ echo  1. Create folder: C:\Users\%USERNAME%\AppData\Local\Google\Chrome\Selenium
 echo  2. Open Command Prompt and run:
 echo     chrome.exe --user-data-dir="C:\Users\%USERNAME%\AppData\Local\Google\Chrome\SeleniumProfile"
 echo  3. Log into SIS Complete, complete MFA, then close Chrome
+echo     (Or save the SIS username and password under Settings after the program opens.
+echo      MFA is still needed the first time or on a new browser.)
 echo.
 pause

@@ -62,10 +62,15 @@ class BrowserMixin:
         return True
 
     def _wait_for_sign_in(self, what="run"):
-        """SIS signed the user out mid-run (session timeout). Ask them to sign
-        in again and wait; the failed patient gets its automatic retry later.
-        False (run stopped) if they click Cancel. what: "run" or "Check Files"."""
+        """SIS signed the user out mid-run (session timeout). Try the saved
+        sign-in once; if MFA, a center pick, or anything else still needs a
+        person, ask them to finish in Chrome and wait. False (run stopped) if
+        they click Cancel. what: "run" or "Check Files"."""
         the = "the run" if what == "run" else what
+        try_auto = getattr(self, "_try_auto_sign_in", None)
+        if callable(try_auto) and try_auto():
+            self.log(f"Signed in again: {the} goes on.")
+            return True
         self.log(f"⚠ SIS signed you out. {the[0].upper() + the[1:]} is waiting: sign in again "
                  f"in Chrome, then click OK.")
         self._ui(self._set_title_progress, "Sign in to SIS")
@@ -85,7 +90,12 @@ class BrowserMixin:
                 if what == "run":
                     self._stop_if_browser_gone()  # Chrome was closed meanwhile: stop
                 return False
-            if not self._signed_out():
+            person_only = getattr(self, "_person_only_screen", None)
+            still_blocked = callable(person_only) and person_only()
+            if not self._signed_out() and not still_blocked:
+                ensure = getattr(self, "_ensure_nursing_mode", None)
+                if callable(ensure):
+                    ensure(ask_person=True)
                 self.log(f"Signed in again: {the} goes on.")
                 return True
             self.log("Still on the sign-in page.")
@@ -145,10 +155,21 @@ class BrowserMixin:
             options.add_argument("--disable-background-timer-throttling")
             options.add_argument("--disable-backgrounding-occluded-windows")
             options.add_argument("--disable-renderer-backgrounding")
+            # The program fills SIS from its own encrypted store. Chrome must not
+            # keep a second copy of the password.
+            options.add_experimental_option("prefs", {
+                "credentials_enable_service": False,
+                "profile.password_manager_enabled": False,
+                "profile.password_manager_leak_detection": False,
+            })
             driver = webdriver.Chrome(options=options)
             self.driver = driver
             driver.get(url)
-            self.log("Please log in to SIS Complete, Switch to Nursing Mode")
+            prepare = getattr(self, "_prepare_sis_session", None)
+            if callable(prepare):
+                prepare()
+            else:
+                self.log("Please log in to SIS Complete, Switch to Nursing Mode")
             # Give time to sign in before pointing at the next step.
             self._ui(self.root.after, 5000,
                      lambda: self.log("Click 'Start Processing' to begin (it runs Check Files first if needed)"))

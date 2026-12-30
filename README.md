@@ -48,9 +48,12 @@ in `Setup/THIRD-PARTY.md`). It does not have `app/data/site.json`
    computer and never goes to GitHub. Without it the program still starts, but the URL box is
    empty and the startup log says so. Optionally add `"private_words"`: other details that must
    never be committed, such as the street, city or the center's initials (see For developers).
-5. Sign in to SIS once in the program's own Chrome profile. Open the program; it starts Chrome
-   with the `SeleniumProfile` profile. Sign in to SIS Complete there and finish MFA. The sign-in
-   is remembered for later runs.
+5. Open the program; it starts Chrome with the `SeleniumProfile` profile. Under **⚙ Settings**,
+   enter the SIS username and password and click **Save sign-in**. The program stores them
+   encrypted for this Windows user (`app/data/sis_login.bin`) and fills the SIS login form.
+   Finish MFA in Chrome the first time, or when SIS asks on a new browser. After that, a
+   remembered Chrome session is reused and the password is not typed again. If Settings has
+   no saved sign-in, sign in to SIS Complete in Chrome yourself and finish MFA.
 
 **Updating:** close the program and open it again. The first lines of the log then list what's
 new since you last opened it (the newest 8; all of them are in `CHANGELOG.md`).
@@ -62,7 +65,10 @@ new since you last opened it (the newest 8; all of them are in `CHANGELOG.md`).
    `Setup/make_shortcut.bat` again; `app/launch.bat` also starts the program.
    If the program can't start, a message box says why, and the details are saved to
    `app/data/logs/startup_error.txt`.
-2. **In Chrome:** sign in to SIS if asked, and switch to Nursing.
+2. **In Chrome:** if Settings has a saved SIS sign-in, the program fills the username and
+   password and switches to Nursing Mode. Finish MFA if SIS asks (first login or a new
+   browser). If SIS asks which center to open, pick it yourself. If no sign-in is saved,
+   sign in to SIS if asked, and switch to Nursing.
 3. **In the program:**
    - Choose **Records** or **Pathology**. If the scans plainly are the other kind (a few seconds
      after the folder opens), the program asks whether to switch.
@@ -201,9 +207,10 @@ new since you last opened it (the newest 8; all of them are in `CHANGELOG.md`).
 A separate window, since these rarely change. It opens next to the main window and never takes
 space from the log. Close it with **Close**, the X, or Escape:
 
-- **SIS Complete URL** (filled in from `app/data/site.json`; a change you make here is remembered)
-  and **Tesseract Path** (if it's wrong, the program looks for Tesseract in the usual places and
-  corrects it by itself).
+- **SIS Complete URL** (filled in from `app/data/site.json`; a change you make here is remembered),
+  **SIS Username** and **SIS Password** (the password is shown as dots; **Save sign-in** stores
+  them encrypted for this Windows user and does not write them to the log), and **Tesseract Path**
+  (if it's wrong, the program looks for Tesseract in the usual places and corrects it by itself).
 - **Test Mode:** processes only one patient (Records) or file (Pathology): the first one not
   uploaded yet, so each test run tries the next one. Useful after a change. While it's on, the main
   window shows **"⚠ Test Mode is ON"** next to the Settings button, so it can't be left on unseen.
@@ -239,14 +246,20 @@ space from the log. Close it with **Close**, the X, or Escape:
   (the 3 newest copies): to undo a clear, close the program and rename that copy back to
   `processed_files.json`.
 - **Open Browser:** reopens the program's Chrome window (if it is already open, it says so instead
-  of starting a second one). Start Processing also reopens Chrome by itself when its window was
-  closed. If a Chrome window from an earlier session still has the program's profile when the
-  program opens, the browser opens by itself as soon as that window is closed.
-- **Signed out mid-run:** if SIS signs you out during a run, the run waits and asks you to sign in
-  again, then goes on (the failed patient is retried automatically). If Chrome itself is closed
-  during a run, the run stops and nothing not yet uploaded is marked done. The same holds during
-  Check Files' SIS check: when signed out it asks you to sign in again, and when Chrome is closed
-  it stops looking patients up at once (the run checks them as it goes).
+  of starting a second one). If a saved SIS sign-in is on file and the password page is showing,
+  the program fills it and clicks Login once, then switches to Nursing Mode. A still-signed-in
+  Chrome profile is left signed in; Nursing Mode is still switched if needed. MFA, Cloud Identity,
+  a center pick, a password change, a lockout, or a rejected password are left for you in Chrome.
+  Start Processing also reopens Chrome by itself when its window was closed. If a Chrome window
+  from an earlier session still has the program's profile when the program opens, the browser
+  opens by itself as soon as that window is closed.
+- **Signed out mid-run:** if SIS signs you out during a run, the program tries the saved sign-in
+  once. If that cannot finish (MFA, a center pick, a rejected password), the run waits and asks
+  you to sign in again, then goes on (the failed patient is retried automatically). A rejected
+  password is never retried. If Chrome itself is closed during a run, the run stops and nothing
+  not yet uploaded is marked done. The same holds during Check Files' SIS check: when signed out
+  it tries the saved sign-in, and when Chrome is closed it stops looking patients up at once
+  (the run checks them as it goes).
 - **Keyboard shortcuts:** F5 runs Check Files and Ctrl+Enter starts processing, when that
   button can be clicked. Resting the mouse on either button shows its shortcut.
 - **Find in the log (Ctrl+F):** a find bar opens under the log. Every match is marked, starting
@@ -308,6 +321,7 @@ upload history, so a run in the second could upload what the first had just uplo
 | `tests/` | Automated tests (made-up data only) and the OCR replay tool | yes |
 | `app/data/` | **Everything the program writes while it runs.** All of it may contain patient information | **no** |
 | `app/data/site.json` | This center's SIS web address and ordering physicians | **no** |
+| `app/data/sis_login.bin` | SIS username and password, encrypted for this Windows user | **no** |
 | `app/data/logs/` | One log each time the program is opened (those that recorded a run or Check Files are kept for the 3 most recent days with work, at most 30; those that recorded nothing are deleted), failure screenshots (30 days), `startup_error.txt` | **no** |
 | `app/data/ocr_debug.txt` | The OCR debug report: what was read, every correction, what uploaded | **no** |
 | `app/data/ocr_replay/` | Saved OCR text of past reports, for the replay check (newest 500) | **no** |
@@ -350,6 +364,7 @@ made-up names and numbers only, even though the GitHub repository is private.
   | `poppler.py` | The program's own Poppler: unpacks `Setup/Release-*.zip`, finds `pdftoppm` |
   | `check_files.py` | Check Files, including the SIS look-up |
   | `browser.py` | Chrome and SIS: pop-ups, WalkMe, patient search |
+  | `sis_login.py` | Saved SIS sign-in (encrypted) and Nursing Mode |
   | `cases.py` | Finding the case by date (or without one), signing / closing |
   | `attachments.py` | Uploading files, the attachment list, Specimen Results, Reviewed |
   | `records.py`, `pathology.py` | The two modes' runs |
