@@ -310,6 +310,51 @@ class SisLoginMixin:
         return bool(self._first_displayed(_USER_SELS) and self._first_displayed(_PASS_SELS)
                     and not self._search_box_showing())
 
+    def _username_field_showing(self):
+        return bool(self._first_displayed(_USER_SELS) and not self._search_box_showing())
+
+    def _identifier_showing(self):
+        """Username or email first, password on the next page. Auth0 does this
+        after the SIS Cloud Identity Login button."""
+        return (self._username_field_showing() and not self._first_displayed(_PASS_SELS)
+                and not self._search_box_showing())
+
+    def _password_step_showing(self):
+        """Password page after the username was already entered. Not the SIS
+        form that paints the password box before the username field."""
+        if self._search_box_showing() or self._username_field_showing():
+            return False
+        if not self._password_boxes():
+            return False
+        url = self._page_url()
+        text = self._page_text().lower()
+        return bool(getattr(self, "_sis_identifier_continued", False)
+                    or "/login/password" in url
+                    or "enter your password" in text
+                    or "enter the password" in text)
+
+    def _idp_login_showing(self):
+        """First SIS screen: only the Cloud Identity Login button, no fields."""
+        if (self._search_box_showing() or self._login_form_showing()
+                or self._username_field_showing() or self._password_boxes()):
+            return False
+        return self._find_idp_login_button() is not None
+
+    def _credential_screen_showing(self):
+        return (self._login_form_showing() or self._identifier_showing()
+                or self._password_step_showing())
+
+    def _signed_out(self):
+        """Sign-in page: password, Auth0 username, or the first SIS Login button."""
+        try:
+            shown = lambda sel: any(e.is_displayed() for e in
+                                    self.driver.find_elements(By.CSS_SELECTOR, sel))
+            if shown("input[type='password']") and not shown("input[role='searchbox']"):
+                return True
+        except Exception:
+            pass
+        return self._idp_login_showing() or self._identifier_showing()
+
     def _password_boxes(self):
         def read():
             try:
@@ -320,14 +365,18 @@ class SisLoginMixin:
         return self._login_read("password_boxes", read)
 
     def _person_only_screen(self):
-        """MFA, Cloud Identity, organization pick, password change, lockout, or a login error.
-        The username/password form itself is not person-only."""
+        """MFA, organization pick, password change, lockout, or a login error.
+        The first SIS Login button and the username/password pages are not
+        person-only: those can be clicked or filled."""
         text = self._page_text().lower()
         url = self._page_url()
         if self._search_box_showing():
             return False
-        if any(s in url for s in ("auth0.com", "/u/mfa", "loginwithredirect", "/mf",
-                                  "accounts.google", "okta.com")):
+        if any(s in url for s in ("/u/mfa", "/mfa", "/mf")):
+            return True
+        credential = self._credential_screen_showing() or self._idp_login_showing()
+        if (not credential and any(s in url for s in (
+                "auth0.com", "loginwithredirect", "accounts.google", "okta.com"))):
             return True
         markers = (
             "verification code", "authenticator", "two-factor", "two factor",
@@ -340,14 +389,12 @@ class SisLoginMixin:
             "change your password", "reset your password",
             "account locked", "account is locked", "account inactive",
             "account is inactive", "incorrect username or password",
-            "attempt remaining", "too many attempts",
+            "wrong username or password", "wrong email or password",
+            "wrong password", "attempt remaining", "too many attempts",
         )
         if any(m in text for m in markers):
             return True
         if len(self._password_boxes()) >= 2:
-            return True
-        # Cloud Identity only: no username/password form.
-        if self._first_displayed(_IDP_SELS) and not self._login_form_showing():
             return True
         if self._org_picker_showing():
             return True
@@ -375,7 +422,8 @@ class SisLoginMixin:
     def _login_rejected(self):
         text = self._page_text().lower()
         return any(m in text for m in (
-            "incorrect username or password", "attempt remaining",
+            "incorrect username or password", "wrong username or password",
+            "wrong email or password", "wrong password", "attempt remaining",
             "account locked", "account is locked", "too many attempts",
             "invalid username", "invalid password"))
 
@@ -390,8 +438,14 @@ class SisLoginMixin:
         end = time.time() + timeout
         while time.time() < end:
             def ready():
-                return (self._search_box_showing() or self._login_form_showing()
-                        or self._person_only_screen() or self._left_login_form())
+                if (self._search_box_showing() or self._login_form_showing()
+                        or self._identifier_showing() or self._password_step_showing()
+                        or self._person_only_screen() or self._left_login_form()):
+                    return True
+                # Before the click, the first Login button is enough to stop waiting.
+                # After the click, keep waiting for the next page.
+                return (self._idp_login_showing()
+                        and not getattr(self, "_sis_idp_clicked", False))
             if self._with_login_poll_cache(ready):
                 return
             time.sleep(0.15)
@@ -451,6 +505,139 @@ class SisLoginMixin:
             time.sleep(0.15)
         return self._find_login_button()
 
+    def _find_idp_login_button(self):
+        """The first SIS Login control. Live SIS labels the Cloud Identity
+        button Login and puts data-test-id lc-loginwithidp on the PrimeNG host."""
+        host = self._first_displayed(_IDP_SELS)
+        btn = self._native_login_button(host)
+        if btn is not None:
+            return btn
+        if (self._search_box_showing() or self._login_form_showing()
+                or self._username_field_showing() or self._password_boxes()):
+            return None
+        try:
+            for el in self.driver.find_elements(By.XPATH, "//button[normalize-space()='Login']"):
+                try:
+                    if el.is_displayed():
+                        return el
+                except StaleElementReferenceException:
+                    continue
+        except Exception:
+            pass
+        return None
+
+    def _click_idp_login_once(self):
+        """Click the first SIS Login button once. True when it was clicked."""
+        if getattr(self, "_sis_idp_clicked", False):
+            return False
+        if not self._idp_login_showing():
+            return False
+        btn = self._find_idp_login_button()
+        if btn is None:
+            return False
+        try:
+            btn.click()
+            self._sis_idp_clicked = True
+            self.log("Clicked the SIS Login button.")
+            return True
+        except Exception:
+            self.log("Could not click the SIS Login button.")
+            return False
+
+    def _fill_field(self, el, value):
+        el.click()
+        el.send_keys(Keys.CONTROL + "a")
+        el.send_keys(Keys.DELETE)
+        el.send_keys(value)
+
+    def _click_continue_or_login(self, field):
+        btn = self._wait_for_login_button()
+        if btn is None:
+            field.send_keys(Keys.ENTER)
+        else:
+            btn.click()
+
+    def _fill_identifier_once(self):
+        """Type the saved username on the email/username page and continue once."""
+        if getattr(self, "_sis_identifier_continued", False):
+            return False
+        creds = self._decrypt_sis_login()
+        if not creds:
+            return False
+        username, password = creds
+        creds = None
+        password = None
+        user_el = self._first_displayed(_USER_SELS)
+        if user_el is None:
+            username = None
+            return False
+        try:
+            self._fill_field(user_el, username)
+            self._click_continue_or_login(user_el)
+            self._sis_identifier_continued = True
+            return True
+        except Exception:
+            self.log("Could not fill the SIS sign-in form.")
+            return False
+        finally:
+            username = None
+
+    def _fill_password_step_once(self):
+        """Type the saved password on the password page and submit once. Never retries."""
+        if getattr(self, "_sis_login_clicked", False):
+            return False
+        creds = self._decrypt_sis_login()
+        if not creds:
+            return False
+        username, password = creds
+        creds = None
+        username = None
+        pass_el = self._first_displayed(_PASS_SELS)
+        if pass_el is None:
+            password = None
+            return False
+        try:
+            self._fill_field(pass_el, password)
+            self._click_continue_or_login(pass_el)
+            self._sis_login_clicked = True
+            self.log("Filled the SIS sign-in form.")
+            return True
+        except Exception:
+            self.log("Could not fill the SIS sign-in form.")
+            return False
+        finally:
+            password = None
+
+    def _wait_after_identifier(self, timeout=12):
+        """After the username page: password, MFA, or the signed-in page."""
+        end = time.time() + timeout
+        while time.time() < end:
+            def ready():
+                return (self._password_step_showing() or self._login_form_showing()
+                        or self._search_box_showing() or self._person_only_screen()
+                        or self._left_login_form() or self._login_rejected())
+            if self._with_login_poll_cache(ready):
+                return
+            time.sleep(0.15)
+
+    def _submit_saved_credentials(self):
+        """Fill whatever credential page is showing. Password is submitted once."""
+        if not self._sis_credentials_saved():
+            return False
+        if self._login_form_showing():
+            return self._fill_and_login_once()
+        if self._identifier_showing():
+            if not self._fill_identifier_once():
+                return False
+            self._wait_after_identifier()
+            if self._person_only_screen() or self._login_rejected():
+                return False
+        if self._password_step_showing() or self._login_form_showing():
+            if self._login_form_showing():
+                return self._fill_and_login_once()
+            return self._fill_password_step_once()
+        return bool(getattr(self, "_sis_login_clicked", False))
+
     def _fill_and_login_once(self):
         """Decrypt, fill username and password, click Login once. Never retries.
         Returns True when Login was clicked."""
@@ -494,7 +681,9 @@ class SisLoginMixin:
     def _left_login_form(self):
         """True when the password form is gone and SIS is not on a person-only screen.
         The search box may still be hidden until Nursing Mode is switched on."""
-        if self._login_form_showing() or self._person_only_screen() or self._login_rejected():
+        if (self._login_form_showing() or self._credential_screen_showing()
+                or self._idp_login_showing() or self._person_only_screen()
+                or self._login_rejected()):
             return False
         if self._search_box_showing():
             return True
@@ -512,6 +701,9 @@ class SisLoginMixin:
                 return "rejected"
             if self._person_only_screen():
                 return "person"
+            if (self._login_form_showing() or self._identifier_showing()
+                    or self._password_step_showing() or self._idp_login_showing()):
+                return None
             return None
 
         end = time.time() + timeout
@@ -617,12 +809,14 @@ class SisLoginMixin:
         url = self._page_url()
         if self._org_picker_showing():
             return "SIS is asking which center to open. Pick the center in Chrome."
-        if any(s in url for s in ("auth0.com", "/u/mfa", "okta.com")) or any(
+        if any(s in url for s in ("/u/mfa", "/mfa", "okta.com")) or any(
                 m in text for m in ("verification code", "authenticator", "multi-factor",
                                     "two-factor", "one-time code")):
             return "Finish MFA in Chrome (needed the first time or on a new browser)."
-        if self._first_displayed(_IDP_SELS) and not self._login_form_showing():
+        if self._idp_login_showing():
             return "Finish Cloud Identity sign-in in Chrome."
+        if "auth0.com" in url or "accounts.google" in url:
+            return "Finish MFA in Chrome (needed the first time or on a new browser)."
         if "new password" in text or "password expired" in text or len(self._password_boxes()) >= 2:
             return "SIS is asking for a new password. Finish that in Chrome."
         if "locked" in text or "inactive" in text:
@@ -635,6 +829,8 @@ class SisLoginMixin:
         """After Chrome is on SIS: reuse a signed-in profile, or fill login once,
         then switch to Nursing Mode. Person-only screens are left for the user."""
         self._sis_login_clicked = False
+        self._sis_idp_clicked = False
+        self._sis_identifier_continued = False
         if not self.driver:
             return "need_person"
         try:
@@ -645,15 +841,25 @@ class SisLoginMixin:
             if (self._search_box_showing() or self._left_login_form()) and not self._signed_out():
                 self._ensure_nursing_mode(ask_person=True)
                 return "ready" if self._search_box_showing() else "need_person"
+            if self._idp_login_showing():
+                self._click_idp_login_once()
+                self._wait_login_or_session()
+            if self._idp_login_showing() and not self._credential_screen_showing():
+                self.log(self._person_wait_reason())
+                return "need_person"
             if self._person_only_screen():
                 self.log(self._person_wait_reason())
                 return "need_person"
-            if self._login_form_showing() and self._sis_credentials_saved():
-                if self._fill_and_login_once():
+            if self._credential_screen_showing() and self._sis_credentials_saved():
+                submitted = self._submit_saved_credentials()
+                if submitted or getattr(self, "_sis_login_clicked", False):
                     outcome = self._after_login_click()
                     if outcome == "ready":
                         self._ensure_nursing_mode(ask_person=True)
                         return "ready" if self._search_box_showing() else "need_person"
+                    self.log(self._person_wait_reason())
+                    return "need_person"
+                if self._person_only_screen() or self._login_rejected():
                     self.log(self._person_wait_reason())
                     return "need_person"
             if self._search_box_showing():
@@ -672,16 +878,26 @@ class SisLoginMixin:
             if (self._search_box_showing() or self._left_login_form()) and not self._signed_out():
                 self._ensure_nursing_mode(ask_person=False)
                 return self._search_box_showing()
+            if self._login_rejected():
+                return False
+            self._sis_login_clicked = False
+            self._sis_idp_clicked = False
+            self._sis_identifier_continued = False
+            if self._idp_login_showing():
+                self._click_idp_login_once()
+                self._wait_login_or_session()
+            if self._idp_login_showing() and not self._credential_screen_showing():
+                return False
             if self._person_only_screen():
                 return False
-            if not (self._login_form_showing() or self._signed_out()):
+            if not (self._credential_screen_showing() or self._signed_out()):
                 return False
-            if not self._sis_credentials_saved() and not self._login_form_showing():
+            if not self._sis_credentials_saved() and not self._credential_screen_showing():
                 return False
-            if self._signed_out() and not self._login_form_showing():
+            if self._signed_out() and not self._credential_screen_showing():
                 self._wait_login_or_session()
-            if self._login_form_showing() and self._sis_credentials_saved():
-                if not self._fill_and_login_once():
+            if self._credential_screen_showing() and self._sis_credentials_saved():
+                if not self._submit_saved_credentials():
                     return False
                 outcome = self._after_login_click()
                 if outcome != "ready":

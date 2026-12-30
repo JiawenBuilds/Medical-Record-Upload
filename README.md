@@ -58,10 +58,12 @@ that does not add a user-facing changelog entry does not make a release.
    never be committed, such as the street, city or the center's initials (see For developers).
 5. Open the program; it starts Chrome with the `SeleniumProfile` profile. Under **⚙ Settings**,
    enter the SIS username and password and click **Save sign-in**. The program stores them
-   encrypted for this Windows user (`app/data/sis_login.bin`) and fills the SIS login form.
-   Finish MFA in Chrome the first time, or when SIS asks on a new browser. After that, a
-   remembered Chrome session is reused and the password is not typed again. If Settings has
-   no saved sign-in, sign in to SIS Complete in Chrome yourself and finish MFA.
+   encrypted for this Windows user (`app/data/sis_login.bin`). If SIS opens on a single
+   Login button, the program clicks it, then fills the saved sign-in when the username
+   and password page appears. Finish MFA in Chrome the first time, or when SIS asks on a
+   new browser. After that, a remembered Chrome session is reused and the password is
+   not typed again. If Settings has no saved sign-in, sign in to SIS Complete in Chrome
+   yourself and finish MFA.
 
 **Updating:** close the program and open it again. The first lines of the log then list what's
 new since you last opened it (the newest 8; all of them are in `CHANGELOG.md`).
@@ -73,8 +75,9 @@ new since you last opened it (the newest 8; all of them are in `CHANGELOG.md`).
    `Setup/make_shortcut.bat` again; `app/launch.bat` also starts the program.
    If the program can't start, a message box says why, and the details are saved to
    `app/data/logs/startup_error.txt`.
-2. **In Chrome:** if Settings has a saved SIS sign-in, the program fills the username and
-   password and switches to Nursing Mode. Finish MFA if SIS asks (first login or a new
+2. **In Chrome:** if Settings has a saved SIS sign-in, the program clicks the first
+   Login button when that is all SIS shows, then fills the username and password and
+   switches to Nursing Mode. Finish MFA if SIS asks (first login or a new
    browser). If SIS asks which center to open, pick it yourself. If no sign-in is saved,
    sign in to SIS if asked, and switch to Nursing.
 3. **In the program:**
@@ -254,9 +257,10 @@ space from the log. Close it with **Close**, the X, or Escape:
   (the 3 newest copies): to undo a clear, close the program and rename that copy back to
   `processed_files.json`.
 - **Open Browser:** reopens the program's Chrome window (if it is already open, it says so instead
-  of starting a second one). If a saved SIS sign-in is on file and the password page is showing,
-  the program fills it and clicks Login once, then switches to Nursing Mode. A still-signed-in
-  Chrome profile is left signed in; Nursing Mode is still switched if needed. MFA, Cloud Identity,
+  of starting a second one). If a saved SIS sign-in is on file and SIS shows only a Login
+  button, the program clicks it. When the username and password page is showing, it fills
+  the saved sign-in and submits once, then switches to Nursing Mode. A still-signed-in
+  Chrome profile is left signed in; Nursing Mode is still switched if needed. MFA,
   a center pick, a password change, a lockout, or a rejected password are left for you in Chrome.
   Start Processing also reopens Chrome by itself when its window was closed. If a Chrome window
   from an earlier session still has the program's profile when the program opens, the browser

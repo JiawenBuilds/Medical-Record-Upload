@@ -18,11 +18,14 @@
 var cfg = JSON.parse(decodeURIComponent(location.hash.slice(1) || "{}"));
 window.events = [];
 window.loginClicks = 0;
+window.idpClicks = 0;
 window.centerClicks = [];
 var USER = cfg.user || "nurse.tester";
 var PASS = cfg.pass || "mock-pass-not-real";
 var start = cfg.start || "login";   // login, signed_in, signed_in_other, mfa, org, cloud
 var afterLogin = cfg.after || "nursing_needed";  // nursing_needed, nursing, mfa, org, reject, lock, change, cloud
+var cloudThen = cfg.cloudThen || "";  // form, identifier, mfa, or empty to stay
+var enteredUser = "";
 var hideAccount = !!cfg.hideAccount;
 var delayUserMs = cfg.delayUserMs || 0;
 var delayButtonMs = cfg.delayButtonMs || 0;
@@ -79,9 +82,54 @@ function renderLogin(err, hideUser, hideButton) {
 }
 
 function renderCloud() {
+  // Live IdP-only SIS: one PrimeNG Login control, data-test-id lc-loginwithidp.
   document.getElementById("app").innerHTML =
-      '<p style="margin:80px 16px">Sign in</p>'
-    + '<button data-test-id="lc-loginwithidp" type="button">Login with Cloud Identity</button>';
+      '<p style="margin:80px 16px">SIS Complete</p>'
+    + '<p-button data-test-id="lc-loginwithidp" label="Login">'
+    + '<button type="button">Login</button></p-button>';
+  var host = document.querySelector("[data-test-id='lc-loginwithidp']");
+  var btn = host.querySelector("button");
+  btn.onclick = onIdpLogin;
+  host.onclick = function (ev) {
+    if (ev && ev.target === host) { ev.preventDefault(); }
+  };
+}
+
+function onIdpLogin() {
+  window.idpClicks += 1;
+  record("idp");
+  if (cloudThen === "form") { renderLogin(""); return; }
+  if (cloudThen === "identifier") { renderIdentifier(); return; }
+  if (cloudThen === "mfa") { renderMfa(); return; }
+}
+
+function renderIdentifier() {
+  document.getElementById("app").innerHTML =
+      '<p style="margin:80px 16px">Welcome</p>'
+    + '<label>Email address <input id="username" name="username" type="text"></label>'
+    + '<button type="submit" name="action">Continue</button>';
+  document.querySelector("button[type='submit']").onclick = function (ev) {
+    if (ev) ev.preventDefault();
+    enteredUser = document.getElementById("username").value;
+    record("identifier");
+    renderPassword();
+  };
+}
+
+function renderPassword() {
+  document.getElementById("app").innerHTML =
+      '<p style="margin:80px 16px">Enter Your Password</p>'
+    + '<p>' + enteredUser + '</p>'
+    + '<input id="password" name="password" type="password">'
+    + '<button type="button" aria-label="Show password"></button>'
+    + '<button type="submit" name="action">Continue</button>';
+  document.querySelector("button[type='submit']").onclick = function (ev) {
+    if (ev) ev.preventDefault();
+    window.loginClicks += 1;
+    record("login");
+    var p = document.getElementById("password").value;
+    finishLogin(enteredUser, p);
+  };
 }
 
 function renderMfa() {
@@ -138,12 +186,14 @@ function openMenu() {
   record("account");
 }
 
-function onLogin() {
-  window.loginClicks += 1;
-  record("login");
-  var u = document.getElementById("username").value;
-  var p = document.getElementById("password").value;
+function finishLogin(u, p) {
   if (afterLogin === "reject" || u !== USER || p !== PASS) {
+    if (cloudThen === "identifier") {
+      document.getElementById("app").innerHTML =
+          '<p class="err" style="margin:80px 16px">Wrong email or password</p>'
+        + '<input id="password" name="password" type="password">';
+      return;
+    }
     renderLogin("Incorrect Username or Password");
     return;
   }
@@ -154,6 +204,14 @@ function onLogin() {
   if (afterLogin === "cloud") { renderCloud(); return; }
   if (afterLogin === "nursing") { renderApp(true); return; }
   renderApp(false);
+}
+
+function onLogin() {
+  window.loginClicks += 1;
+  record("login");
+  var u = document.getElementById("username").value;
+  var p = document.getElementById("password").value;
+  finishLogin(u, p);
 }
 
 if (start === "signed_in") renderApp(true);

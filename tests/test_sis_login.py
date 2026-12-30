@@ -168,8 +168,57 @@ try:
 
     load({"start": "cloud"})
     u = make()
-    check("Cloud Identity only: do not fill, wait for the person",
-          u._prepare_sis_session() == "need_person")
+    outcome = u._prepare_sis_session()
+    check("Cloud Identity Login is clicked; if the next page is still that button, wait",
+          outcome == "need_person" and d.execute_script("return window.idpClicks") == 1
+          and d.execute_script("return window.loginClicks") == 0)
+
+    load({"user": FAKE_USER, "pass": FAKE_PASS, "start": "cloud", "cloudThen": "form",
+          "after": "nursing_needed"})
+    u = make()
+    outcome = u._prepare_sis_session()
+    check("first Login-only screen, then username and password, filled once",
+          outcome == "ready" and d.execute_script("return window.idpClicks") == 1
+          and d.execute_script("return window.loginClicks") == 1
+          and u._search_box_showing())
+    check("Login-only then form logs contain no secret", not secrets_in_logs(u))
+
+    load({"user": FAKE_USER, "pass": FAKE_PASS, "start": "cloud", "cloudThen": "identifier",
+          "after": "nursing_needed"})
+    u = make()
+    outcome = u._prepare_sis_session()
+    check("first Login, then username page, then password page, submitted once",
+          outcome == "ready" and d.execute_script("return window.idpClicks") == 1
+          and d.execute_script("return window.loginClicks") == 1
+          and u._search_box_showing())
+    check("identifier login logs contain no secret", not secrets_in_logs(u))
+
+    load({"user": FAKE_USER, "pass": FAKE_PASS, "start": "cloud", "cloudThen": "form",
+          "after": "mfa"})
+    u = make()
+    outcome = u._prepare_sis_session()
+    check("MFA after the Login-only path still waits for the person",
+          outcome == "need_person" and d.execute_script("return window.idpClicks") == 1
+          and d.execute_script("return window.loginClicks") == 1
+          and u._person_only_screen())
+
+    load({"user": FAKE_USER, "pass": FAKE_PASS, "start": "cloud", "cloudThen": "form",
+          "after": "reject"})
+    u = make()
+    outcome = u._prepare_sis_session()
+    clicks = d.execute_script("return window.loginClicks")
+    u._fill_and_login_once()
+    clicks2 = d.execute_script("return window.loginClicks")
+    check("rejected password after the first Login is tried once, never retried",
+          outcome == "need_person" and clicks == 1 and clicks2 == 1)
+
+    load({"user": FAKE_USER, "pass": FAKE_PASS, "start": "cloud", "cloudThen": "form",
+          "after": "nursing_needed"})
+    u = make()
+    check("timeout path clicks the first Login, then fills username and password",
+          u._try_auto_sign_in() and d.execute_script("return window.idpClicks") == 1
+          and d.execute_script("return window.loginClicks") == 1
+          and u._search_box_showing())
 
     load({"user": FAKE_USER, "pass": FAKE_PASS, "after": "nursing_needed", "hideAccount": True})
     u = make()
