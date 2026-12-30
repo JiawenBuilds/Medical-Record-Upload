@@ -707,9 +707,7 @@ class SettingsMixin:
             for secret in ("password", "username", "sis_password", "sis_username",
                            "sis_login", "sis_user"):
                 self._settings.pop(secret, None)
-            save_login = getattr(self, "_save_sis_login_from_settings", None)
-            if callable(save_login):
-                save_login(quiet=True)
+            self._save_sis_login_from_settings(quiet=True)
             tmp = self._config_path + ".tmp"
             with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump(self._settings, f, indent=2)

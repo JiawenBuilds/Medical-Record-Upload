@@ -6,7 +6,6 @@ Plaintext exists only in memory, and only when Settings shows the username
 or Selenium is about to fill the login form. Nothing here writes the
 username or password to logs, settings files, or exception text."""
 from .shared import *  # noqa: F401,F403
-import json
 
 LOGIN_BLOB_NAME = "sis_login.bin"
 _PASSWORD_DOTS = "••••••••"
@@ -66,32 +65,28 @@ def _bytes_from_blob(blob):
         ctypes.windll.kernel32.LocalFree(blob.pbData)
 
 
-def dpapi_protect(plain):
-    """Encrypt bytes with CryptProtectData, current Windows user. Raises OSError."""
+def _dpapi(crypt_name, data):
+    """CryptProtectData / CryptUnprotectData for the current Windows user."""
     if not dpapi_available():
         raise OSError("Windows DPAPI is not available")
-    inn = _blob_from_bytes(plain)
+    inn = _blob_from_bytes(data)
     out = _DATA_BLOB()
-    ok = ctypes.windll.crypt32.CryptProtectData(
+    ok = getattr(ctypes.windll.crypt32, crypt_name)(
         ctypes.byref(inn), None, None, None, None,
         _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(out))
     if not ok:
-        raise OSError("CryptProtectData failed")
+        raise OSError(crypt_name + " failed")
     return _bytes_from_blob(out)
+
+
+def dpapi_protect(plain):
+    """Encrypt bytes with CryptProtectData, current Windows user. Raises OSError."""
+    return _dpapi("CryptProtectData", plain)
 
 
 def dpapi_unprotect(cipher):
     """Decrypt a CryptProtectData blob for the current Windows user. Raises OSError."""
-    if not dpapi_available():
-        raise OSError("Windows DPAPI is not available")
-    inn = _blob_from_bytes(cipher)
-    out = _DATA_BLOB()
-    ok = ctypes.windll.crypt32.CryptUnprotectData(
-        ctypes.byref(inn), None, None, None, None,
-        _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(out))
-    if not ok:
-        raise OSError("CryptUnprotectData failed")
-    return _bytes_from_blob(out)
+    return _dpapi("CryptUnprotectData", cipher)
 
 
 def login_blob_path(data_dir):
@@ -132,7 +127,7 @@ def load_sis_login(data_dir):
         return None
     try:
         data = json.loads(dpapi_unprotect(cipher).decode("utf-8"))
-    except Exception:
+    except (OSError, ValueError):
         return None
     if not isinstance(data, dict):
         return None
@@ -165,14 +160,11 @@ def clear_sis_login(data_dir):
 
 def password_is_placeholder(text):
     t = (text or "").strip()
-    return (not t) or t == _PASSWORD_DOTS or set(t) <= set("•*")
+    return (not t) or set(t) <= set("•*")
 
 
 class SisLoginMixin:
     """Fill the SIS login form and switch to Nursing Mode when that is safe."""
-
-    def _sis_login_path(self):
-        return login_blob_path(self._data_dir)
 
     def _sis_credentials_saved(self):
         return sis_login_saved(self._data_dir)
@@ -218,7 +210,7 @@ class SisLoginMixin:
             return False
         try:
             save_sis_login(self._data_dir, username, password)
-        except Exception:
+        except OSError:
             if not quiet:
                 self.log("⚠ SIS sign-in could not be saved.")
             return False
@@ -244,7 +236,7 @@ class SisLoginMixin:
             return
         try:
             user_entry.delete(0, tk.END)
-            name = saved_sis_username(self._data_dir) if self._sis_credentials_saved() else ""
+            name = saved_sis_username(self._data_dir)
             self._sis_username_shown = name
             if name:
                 user_entry.insert(0, name)
@@ -255,37 +247,61 @@ class SisLoginMixin:
         except Exception:
             pass
 
-    def _shown(self, selector):
+    def _login_read(self, key, read):
+        """Reuse one Selenium read for the rest of this login poll."""
+        cache = self.__dict__.get("_login_poll_cache")
+        if cache is None:
+            return read()
+        if key not in cache:
+            cache[key] = read()
+        return cache[key]
+
+    def _with_login_poll_cache(self, check):
+        self._login_poll_cache = {}
         try:
-            return any(e.is_displayed() for e in
-                       self.driver.find_elements(By.CSS_SELECTOR, selector))
-        except Exception:
-            return False
+            return check()
+        finally:
+            self._login_poll_cache = None
+
+    def _shown(self, selector):
+        def read():
+            try:
+                return any(e.is_displayed() for e in
+                           self.driver.find_elements(By.CSS_SELECTOR, selector))
+            except Exception:
+                return False
+        return self._login_read(("shown", selector), read)
 
     def _first_displayed(self, selectors):
-        for sel in selectors:
-            try:
-                for el in self.driver.find_elements(By.CSS_SELECTOR, sel):
-                    try:
-                        if el.is_displayed():
-                            return el
-                    except StaleElementReferenceException:
-                        continue
-            except Exception:
-                continue
-        return None
+        def read():
+            for sel in selectors:
+                try:
+                    for el in self.driver.find_elements(By.CSS_SELECTOR, sel):
+                        try:
+                            if el.is_displayed():
+                                return el
+                        except StaleElementReferenceException:
+                            continue
+                except Exception:
+                    continue
+            return None
+        return self._login_read(("first", tuple(selectors)), read)
 
     def _page_text(self):
-        try:
-            return (self.driver.find_element(By.TAG_NAME, "body").text or "")[:4000]
-        except Exception:
-            return ""
+        def read():
+            try:
+                return (self.driver.find_element(By.TAG_NAME, "body").text or "")[:4000]
+            except Exception:
+                return ""
+        return self._login_read("text", read)
 
     def _page_url(self):
-        try:
-            return (self.driver.current_url or "").lower()
-        except Exception:
-            return ""
+        def read():
+            try:
+                return (self.driver.current_url or "").lower()
+            except Exception:
+                return ""
+        return self._login_read("url", read)
 
     def _search_box_showing(self):
         return self._shown("input[role='searchbox']")
@@ -295,11 +311,13 @@ class SisLoginMixin:
                     and not self._search_box_showing())
 
     def _password_boxes(self):
-        try:
-            return [e for e in self.driver.find_elements(By.CSS_SELECTOR, "input[type='password']")
-                    if e.is_displayed()]
-        except Exception:
-            return []
+        def read():
+            try:
+                return [e for e in self.driver.find_elements(By.CSS_SELECTOR, "input[type='password']")
+                        if e.is_displayed()]
+            except Exception:
+                return []
+        return self._login_read("password_boxes", read)
 
     def _person_only_screen(self):
         """MFA, Cloud Identity, organization pick, password change, lockout, or a login error.
@@ -369,10 +387,12 @@ class SisLoginMixin:
             return
         end = time.time() + timeout
         while time.time() < end:
-            if (self._search_box_showing() or self._login_form_showing()
-                    or self._person_only_screen() or self._left_login_form()):
-                return
-            if self._shown("input[type='password']"):
+            def ready():
+                if (self._search_box_showing() or self._login_form_showing()
+                        or self._person_only_screen() or self._left_login_form()):
+                    return True
+                return self._shown("input[type='password']")
+            if self._with_login_poll_cache(ready):
                 return
             time.sleep(0.15)
 
@@ -437,56 +457,64 @@ class SisLoginMixin:
 
     def _after_login_click(self, timeout=15):
         """'ready', 'person', or 'rejected' after Login was clicked once."""
-        end = time.time() + timeout
-        while time.time() < end:
+        def outcome():
             if self._search_box_showing() or self._left_login_form():
                 return "ready"
             if self._login_rejected():
                 return "rejected"
             if self._person_only_screen():
                 return "person"
+            return None
+
+        end = time.time() + timeout
+        while time.time() < end:
+            got = self._with_login_poll_cache(outcome)
+            if got:
+                return got
             time.sleep(0.15)
-        if self._search_box_showing() or self._left_login_form():
+        if self._with_login_poll_cache(
+                lambda: self._search_box_showing() or self._left_login_form()):
             return "ready"
-        if self._login_rejected():
+        if self._with_login_poll_cache(self._login_rejected):
             return "rejected"
         return "person"
 
     def _account_control(self):
         """The top-right account control, or None."""
-        for sel in ("#account-control", "[data-test-id='account-control']",
-                    "[data-test-id='user-menu']", "[aria-label='Account']",
-                    "[aria-label*='account' i]", "[aria-label*='user menu' i]"):
-            el = self._first_displayed((sel,))
+        def read():
+            el = self._first_displayed((
+                "#account-control", "[data-test-id='account-control']",
+                "[data-test-id='user-menu']", "[aria-label='Account']",
+                "[aria-label*='account' i]", "[aria-label*='user menu' i]"))
             if el is not None:
                 return el
-        try:
-            found = self.driver.execute_script("""
-                var shown = function (e) {
-                    if (!e) return false;
-                    var st = window.getComputedStyle(e);
-                    return st.display !== 'none' && st.visibility !== 'hidden'
-                        && e.getClientRects().length > 0;
-                };
-                var w = window.innerWidth || 1200, h = window.innerHeight || 800;
-                var best = null, bestScore = -1;
-                var nodes = document.querySelectorAll(
-                    'button, a, [role="button"], [aria-haspopup], .user-menu, .account');
-                for (var i = 0; i < nodes.length; i++) {
-                    var e = nodes[i];
-                    if (!shown(e)) continue;
-                    var r = e.getBoundingClientRect();
-                    if (r.top > 90 || r.right < w * 0.55) continue;
-                    var label = ((e.getAttribute('aria-label') || '') + ' ' + (e.innerText || '')
-                                 + ' ' + (e.id || '')).toLowerCase();
-                    var score = r.right + (label.match(/account|user|profile|nurse/) ? 400 : 0);
-                    if (score > bestScore) { bestScore = score; best = e; }
-                }
-                return best;
-            """)
-            return found
-        except Exception:
-            return None
+            try:
+                return self.driver.execute_script("""
+                    var shown = function (e) {
+                        if (!e) return false;
+                        var st = window.getComputedStyle(e);
+                        return st.display !== 'none' && st.visibility !== 'hidden'
+                            && e.getClientRects().length > 0;
+                    };
+                    var w = window.innerWidth || 1200, h = window.innerHeight || 800;
+                    var best = null, bestScore = -1;
+                    var nodes = document.querySelectorAll(
+                        'button, a, [role="button"], [aria-haspopup], .user-menu, .account');
+                    for (var i = 0; i < nodes.length; i++) {
+                        var e = nodes[i];
+                        if (!shown(e)) continue;
+                        var r = e.getBoundingClientRect();
+                        if (r.top > 90 || r.right < w * 0.55) continue;
+                        var label = ((e.getAttribute('aria-label') || '') + ' ' + (e.innerText || '')
+                                     + ' ' + (e.id || '')).toLowerCase();
+                        var score = r.right + (label.match(/account|user|profile|nurse/) ? 400 : 0);
+                        if (score > bestScore) { bestScore = score; best = e; }
+                    }
+                    return best;
+                """)
+            except Exception:
+                return None
+        return self._login_read("account", read)
 
     def _switch_nursing_button(self):
         try:
@@ -506,9 +534,6 @@ class SisLoginMixin:
         True when the patient search box is available afterwards."""
         if not self.driver:
             return False
-        if self._search_box_showing() and self._switch_nursing_button() is None:
-            # May already be Nursing, or the switch is inside the account menu.
-            pass
         control = self._account_control()
         switch = self._switch_nursing_button()
         if switch is None and control is not None:
@@ -558,10 +583,9 @@ class SisLoginMixin:
             return "SIS did not accept the saved sign-in. Sign in yourself in Chrome."
         return "Please log in to SIS Complete, Switch to Nursing Mode"
 
-    def _prepare_sis_session(self, wait_for_person=False):
+    def _prepare_sis_session(self):
         """After Chrome is on SIS: reuse a signed-in profile, or fill login once,
-        then switch to Nursing Mode. Person-only screens are left for the user.
-        wait_for_person: mid-run, the caller shows the existing sign-in wait."""
+        then switch to Nursing Mode. Person-only screens are left for the user."""
         self._sis_login_clicked = False
         if not self.driver:
             return "need_person"
